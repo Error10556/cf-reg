@@ -9,7 +9,7 @@
             "expressions": "native",
             "program": "build-lldebug/cfreg",
             "args": [
-              "build-lldebug/ex1.xlsx"
+              "build-lldebug/ex3.xlsx"
             ]
         }
     ]

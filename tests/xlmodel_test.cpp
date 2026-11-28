@@ -87,6 +87,53 @@ void run(const std::filesystem::path& path) {
   require(!sheet.Complete());
   require(!sheet.FormatForCodeforcesUTF8());
 }
+
+void multiple_name_columns(const std::filesystem::path& path) {
+  using namespace OpenXLSX;
+  XLDocument doc;
+  doc.create(path.string(), XLDoNotOverwrite);
+  auto ws = doc.workbook().worksheet(1);
+  ws.cell("A1").value() = "Фамилия";
+  ws.cell("B1").value() = "Доступ";
+  ws.cell("C1").value() = "Name";
+  ws.cell("D1").value() = "Логин";
+  ws.cell("E1").value() = "Пароль";
+  ws.cell("F1").value() = "Отчество";
+  ws.cell("A2").value() = "  Иванова  ";
+  ws.cell("B2").value() = 123;
+  ws.cell("C2").value() = " Алиса   Мария\t ";
+  ws.cell("D2").value() = "team009";
+  ws.cell("E2").value() = "keep";
+  ws.cell("F2").value() = "  Ивановна ";
+  ws.cell("D3").value() = "Ignored row without a name";
+  ws.cell("A4").value() = "  Петров  ";
+  ws.cell("C5").value() = " Боб ";
+  ws.cell("F6").value() = " Петрович ";
+  doc.save();
+  doc.close();
+
+  ::XLSheet sheet(path);
+  const auto info = sheet.Check();
+  require(info && info->participant_count == 4 && !info->complete);
+  require(sheet.FormatForCodeforcesUTF8() ==
+          "123 | team009 | keep | Иванова Алиса Мария Ивановна\n"
+          " |  |  | Петров\n"
+          " |  |  | Боб\n"
+          " |  |  | Петрович");
+  require(sheet.Complete().has_value());
+  require(sheet.Check()->complete);
+  const auto output = sheet.FormatForCodeforcesUTF8();
+  require(output && output->starts_with("123 | team009 | keep | Иванова Алиса Мария Ивановна\n"));
+  require(output->contains("\n123 | team10 | "));
+  require(output->contains(" | Петров\n123 | team11 | "));
+  require(output->contains(" | Боб\n123 | team12 | "));
+  require(output->ends_with(" | Петрович"));
+  doc.open(path.string());
+  ws = doc.workbook().worksheet(1);
+  require(ws.cell("D3").value().getString() == "Ignored row without a name");
+  require(ws.cell("B3").value().type() == XLValueType::Empty);
+  require(ws.cell("E3").value().type() == XLValueType::Empty);
+}
 } // namespace
 
 int main() {
@@ -95,6 +142,8 @@ int main() {
   try {
     require(!XLSheet(path).Check());
     run(path);
+    std::filesystem::remove(path);
+    multiple_name_columns(path);
     std::filesystem::remove(path);
   } catch (const std::exception& exc) {
     std::cerr << exc.what() << '\n';

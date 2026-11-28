@@ -58,7 +58,7 @@ struct ColumnsOfInterest {
   uint32_t contests;
   uint32_t login;
   uint32_t password;
-  uint32_t name;
+  std::vector<uint32_t> names;
 };
 
 struct SubsheetOfInterest {
@@ -77,7 +77,8 @@ std::string cell_text(OpenXLSX::XLCell cell) {
 bool empty(OpenXLSX::XLCell cell) { return cell_text(cell).empty(); }
 
 std::optional<SubsheetOfInterest> check_sheet(OpenXLSX::XLWorksheet ws) {
-  std::optional<uint32_t> contests, login, password, name;
+  std::optional<uint32_t> contests, login, password;
+  std::vector<uint32_t> names;
   const auto max_col = ws.columnCount();
   const auto max_row = ws.rowCount();
   for (uint32_t col = 1; col <= max_col; ++col) {
@@ -85,16 +86,17 @@ std::optional<SubsheetOfInterest> check_sheet(OpenXLSX::XLWorksheet ws) {
     auto trimmed = trim(std::u32string_view(raw));
     std::u32string content;
     std::ranges::copy(trimmed | view_toupper<char32_t>, std::back_inserter(content));
-    if (recognized_column_names::is_name(content)) name = col;
+    if (recognized_column_names::is_name(content)) names.push_back(col);
     else if (recognized_column_names::is_login(content)) login = col;
     else if (recognized_column_names::is_password(content)) password = col;
     else if (recognized_column_names::is_contests(content)) contests = col;
   }
-  if (!contests || !login || !password || !name) return {};
+  if (!contests || !login || !password || names.empty()) return {};
   std::vector<uint32_t> rows;
   for (uint32_t row = 2; row <= max_row; ++row)
-    if (!empty(ws.cell(row, *name))) rows.push_back(row);
-  return SubsheetOfInterest{ws, {*contests, *login, *password, *name}, std::move(rows)};
+    if (std::ranges::any_of(names, [&](auto col) { return !empty(ws.cell(row, col)); }))
+      rows.push_back(row);
+  return SubsheetOfInterest{ws, {*contests, *login, *password, std::move(names)}, std::move(rows)};
 }
 
 // Keep the document at a stable address: OpenXLSX objects refer back to their owner.
@@ -250,11 +252,20 @@ std::expected<std::string, std::string> XLSheet::FormatForCodeforcesUTF8() const
     if (!first_row) result << '\n';
     first_row = false;
     bool first_col = true;
-    for (auto col :
-         {sheet->cols.contests, sheet->cols.login, sheet->cols.password, sheet->cols.name}) {
+    for (auto col : {sheet->cols.contests, sheet->cols.login, sheet->cols.password}) {
       if (!first_col) result << " | ";
       first_col = false;
       result << cell_text(sheet->worksheet.cell(row, col));
+    }
+    result << " | ";
+    bool first_name_part = true;
+    for (auto col : sheet->cols.names) {
+      std::istringstream content(cell_text(sheet->worksheet.cell(row, col)));
+      for (std::string part; content >> part;) {
+        if (!first_name_part) result << ' ';
+        first_name_part = false;
+        result << part;
+      }
     }
   }
   return std::move(result).str();
